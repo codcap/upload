@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Anonymous Audio Uploader</title>
+  <style>
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      background: #f4f6f9;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      min-height: 100vh;
+      margin: 0;
+    }
+    .upload-card {
+      background: #ffffff;
+      padding: 2rem;
+      border-radius: 12px;
+      box-shadow: 0 4px 20px rgba(0, 0, 0, 0.08);
+      width: 100%;
+      max-width: 420px;
+      text-align: center;
+    }
+    h2 {
+      margin-top: 0;
+      color: #1a202c;
+    }
+    p {
+      color: #64748b;
+      font-size: 0.9rem;
+      margin-bottom: 1.5rem;
+    }
+    .drop-zone {
+      border: 2px dashed #cbd5e1;
+      border-radius: 8px;
+      padding: 2rem 1rem;
+      cursor: pointer;
+      transition: border-color 0.2s, background 0.2s;
+      margin-bottom: 1rem;
+    }
+    .drop-zone:hover, .drop-zone.dragover {
+      border-color: #3b82f6;
+      background: #eff6ff;
+    }
+    input[type="file"] {
+      display: none;
+    }
+    audio {
+      width: 100%;
+      margin: 1rem 0;
+      display: none;
+    }
+    button {
+      background: #2563eb;
+      color: white;
+      border: none;
+      padding: 0.75rem 1.5rem;
+      border-radius: 8px;
+      font-size: 1rem;
+      font-weight: 600;
+      cursor: pointer;
+      width: 100%;
+      transition: background 0.2s;
+    }
+    button:hover {
+      background: #1d4ed8;
+    }
+    button:disabled {
+      background: #94a3b8;
+      cursor: not-allowed;
+    }
+    #status {
+      margin-top: 1rem;
+      font-size: 0.9rem;
+      font-weight: 500;
+    }
+    .success { color: #16a34a; }
+    .error { color: #dc2626; }
+  </style>
+</head>
+<body>
+
+<div class="upload-card">
+  <h2>Upload Audio</h2>
+  <p>Select or drag any audio file (MP3, WAV, M4A, OGG). Max 50 MB.</p>
+
+  <div class="drop-zone" id="dropZone">
+    <span id="fileLabel">Click to choose an audio file or drag it here</span>
+    <input type="file" id="audioInput" accept="audio/*">
+  </div>
+
+  <audio id="audioPreview" controls></audio>
+
+  <button id="uploadBtn" disabled>Upload to Google Drive</button>
+  <div id="status"></div>
+</div>
+
+<script>
+  // PASTE YOUR GOOGLE APPS SCRIPT WEB APP URL BELOW
+  const WEB_APP_URL = "YOUR_WEB_APP_URL";
+
+  const dropZone = document.getElementById("dropZone");
+  const audioInput = document.getElementById("audioInput");
+  const fileLabel = document.getElementById("fileLabel");
+  const audioPreview = document.getElementById("audioPreview");
+  const uploadBtn = document.getElementById("uploadBtn");
+  const statusDiv = document.getElementById("status");
+
+  let selectedFile = null;
+
+  // Click to select file
+  dropZone.addEventListener("click", () => audioInput.click());
+
+  // Drag and drop events
+  dropZone.addEventListener("dragover", (e) => {
+    e.preventDefault();
+    dropZone.classList.add("dragover");
+  });
+  dropZone.addEventListener("dragleave", () => dropZone.classList.remove("dragover"));
+  dropZone.addEventListener("drop", (e) => {
+    e.preventDefault();
+    dropZone.classList.remove("dragover");
+    if (e.dataTransfer.files.length) {
+      handleFile(e.dataTransfer.files[0]);
+    }
+  });
+
+  audioInput.addEventListener("change", () => {
+    if (audioInput.files.length) {
+      handleFile(audioInput.files[0]);
+    }
+  });
+
+  function handleFile(file) {
+    if (!file.type.startsWith("audio/")) {
+      showStatus("Please select a valid audio file.", "error");
+      return;
+    }
+    if (file.size > 50 * 1024 * 1024) {
+      showStatus("File exceeds the 50 MB limit.", "error");
+      return;
+    }
+
+    selectedFile = file;
+    fileLabel.textContent = `${file.name} (${(file.size / (1024 * 1024)).toFixed(2)} MB)`;
+    audioPreview.src = URL.createObjectURL(file);
+    audioPreview.style.display = "block";
+    uploadBtn.disabled = false;
+    statusDiv.textContent = "";
+  }
+
+  uploadBtn.addEventListener("click", () => {
+    if (!selectedFile) return;
+
+    uploadBtn.disabled = true;
+    showStatus("Uploading audio... please wait.", "");
+
+    const reader = new FileReader();
+    reader.onload = function(event) {
+      // Extract Base64 string without the data URL prefix
+      const base64Data = event.target.result.split(",")[1];
+
+      const payload = {
+        filename: selectedFile.name,
+        mimeType: selectedFile.type,
+        base64: base64Data
+      };
+
+      // Use text/plain to avoid CORS preflight issues with Google Apps Script
+      fetch(WEB_APP_URL, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify(payload)
+      })
+      .then(response => response.json())
+      .then(data => {
+        if (data.status === "success") {
+          showStatus("Upload complete! Audio saved to Google Drive.", "success");
+          resetForm();
+        } else {
+          showStatus("Upload failed: " + data.message, "error");
+          uploadBtn.disabled = false;
+        }
+      })
+      .catch(error => {
+        showStatus("Network error: " + error.message, "error");
+        uploadBtn.disabled = false;
+      });
+    };
+
+    reader.readAsDataURL(selectedFile);
+  });
+
+  function showStatus(message, type) {
+    statusDiv.textContent = message;
+    statusDiv.className = type;
+  }
+
+  function resetForm() {
+    selectedFile = null;
+    audioInput.value = "";
+    fileLabel.textContent = "Click to choose an audio file or drag it here";
+    audioPreview.style.display = "none";
+    audioPreview.src = "";
+  }
+</script>
+
+</body>
+</html>
